@@ -54,10 +54,10 @@
       <details key="constraints" value="DC01_UniqueClassroomId DC09_NoScheduleConflict WF01_UniqueRuleName WF02_UniqueCourseCode"/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore/OCL/Pivot">
-      <details key="DC01_UniqueClassroomId" value="&#xA;&#x9;&#x9;&#x9;self.classrooms->forAll(c | c.id &lt;> null and c.id.size() > 0) and self.classrooms->isUnique(c | c.id)"/>
-      <details key="DC09_NoScheduleConflict" value="&#xA;&#x9;&#x9;&#x9;self.courses->collect(c | c.slots)->forAll(s1, s2 |&#xA;&#x9;&#x9;&#x9;&#x9;(s1 &lt;> s2 and s1.classroom &lt;> null and s1.classroom = s2.classroom and s1.day = s2.day)&#xA;&#x9;&#x9;&#x9;&#x9;implies (s1.endMinute &lt;= s2.startMinute or s2.endMinute &lt;= s1.startMinute))"/>
-      <details key="WF01_UniqueRuleName" value="&#xA;&#x9;&#x9;&#x9;self.rules->forAll(r | r.name &lt;> null and r.name.size() > 0) and self.rules->isUnique(r | r.name)"/>
-      <details key="WF02_UniqueCourseCode" value="&#xA;&#x9;&#x9;&#x9;self.courses->forAll(c | c.code &lt;> null and c.code.size() > 0) and self.courses->isUnique(c | c.code)"/>
+      <details key="DC01_UniqueClassroomId" value="&#xA;&#x9;&#x9;&#x9;self.classrooms->forAll(c | c.id &lt;> null and c.id.trim().size() > 0) and self.classrooms->isUnique(c | c.id)"/>
+      <details key="DC09_NoScheduleConflict" value="&#xA;&#x9;&#x9;&#x9;self.courses->forAll(c1, c2 |&#xA;&#x9;&#x9;&#x9;&#x9;c1 &lt;> c2 implies&#xA;&#x9;&#x9;&#x9;&#x9;&#x9;c1.slots->forAll(s1 | c2.slots->forAll(s2 |&#xA;&#x9;&#x9;&#x9;&#x9;&#x9;&#x9;(s1.classroom &lt;> null and s1.classroom = s2.classroom and s1.day = s2.day)&#xA;&#x9;&#x9;&#x9;&#x9;&#x9;&#x9;implies (s1.endMinute &lt;= s2.startMinute or s2.endMinute &lt;= s1.startMinute))))"/>
+      <details key="WF01_UniqueRuleName" value="&#xA;&#x9;&#x9;&#x9;self.rules->forAll(r | r.name &lt;> null and r.name.trim().size() > 0) and self.rules->isUnique(r | r.name)"/>
+      <details key="WF02_UniqueCourseCode" value="&#xA;&#x9;&#x9;&#x9;self.courses->forAll(c | c.code &lt;> null and c.code.trim().size() > 0) and self.courses->isUnique(c | c.code)"/>
     </eAnnotations>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="classrooms" upperBound="-1"
@@ -71,16 +71,17 @@
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Classroom">
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
-      <details key="constraints" value="DC02_PositiveCapacity DC03_UniqueEquipmentId DC04_UniqueSensorId"/>
+      <details key="constraints" value="DC02_PositiveCapacity DC03_UniqueEquipmentId DC04_UniqueSensorId WF08_RequiredClassroomName"/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore/OCL/Pivot">
       <details key="DC02_PositiveCapacity" value="&#xA;&#x9;&#x9;&#x9;self.capacity > 0"/>
-      <details key="DC03_UniqueEquipmentId" value="&#xA;&#x9;&#x9;&#x9;self.equipment->forAll(e | e.id &lt;> null and e.id.size() > 0) and self.equipment->isUnique(e | e.id)"/>
-      <details key="DC04_UniqueSensorId" value="&#xA;&#x9;&#x9;&#x9;self.sensors->forAll(s | s.id &lt;> null and s.id.size() > 0) and self.sensors->isUnique(s | s.id)"/>
+      <details key="DC03_UniqueEquipmentId" value="&#xA;&#x9;&#x9;&#x9;self.equipment->forAll(e | e.id &lt;> null and e.id.trim().size() > 0) and self.equipment->isUnique(e | e.id)"/>
+      <details key="DC04_UniqueSensorId" value="&#xA;&#x9;&#x9;&#x9;self.sensors->forAll(s | s.id &lt;> null and s.id.trim().size() > 0) and self.sensors->isUnique(s | s.id)"/>
+      <details key="WF08_RequiredClassroomName" value="&#xA;&#x9;&#x9;&#x9;self.name &lt;> null and self.name.trim().size() > 0"/>
     </eAnnotations>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"
         defaultValueLiteral=""/>
-    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="capacity" lowerBound="1"
         eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="floor" lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
@@ -100,9 +101,10 @@
   <eClassifiers xsi:type="ecore:EClass" name="Projector" eSuperTypes="#//Equipment"/>
   <eClassifiers xsi:type="ecore:EClass" name="Sensor">
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
-      <details key="constraints" value="WF03_PositiveSensorInterval"/>
+      <details key="constraints" value="DC05_SensorBelongsToClassroom WF03_PositiveSensorInterval"/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore/OCL/Pivot">
+      <details key="DC05_SensorBelongsToClassroom" value="&#xA;&#x9;&#x9;&#x9;self.oclContainer() &lt;> null and self.oclContainer().oclIsKindOf(Classroom)"/>
       <details key="WF03_PositiveSensorInterval" value="&#xA;&#x9;&#x9;&#x9;self.intervalMinutes > 0"/>
     </eAnnotations>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="id" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
@@ -112,14 +114,15 @@
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Course">
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
-      <details key="constraints" value="DC10_EnrollmentWithinCapacity WF04_NonNegativeEnrollment"/>
+      <details key="constraints" value="DC10_EnrollmentWithinCapacity WF04_NonNegativeEnrollment WF09_RequiredCourseName"/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore/OCL/Pivot">
       <details key="DC10_EnrollmentWithinCapacity" value="&#xA;&#x9;&#x9;&#x9;self.slots->forAll(s | s.classroom &lt;> null implies self.enrolledCount &lt;= s.classroom.capacity)"/>
       <details key="WF04_NonNegativeEnrollment" value="&#xA;&#x9;&#x9;&#x9;self.enrolledCount >= 0"/>
+      <details key="WF09_RequiredCourseName" value="&#xA;&#x9;&#x9;&#x9;self.name &lt;> null and self.name.trim().size() > 0"/>
     </eAnnotations>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="code" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
-    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" lowerBound="1" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="enrolledCount" lowerBound="1"
         eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="slots" upperBound="-1"
@@ -154,7 +157,7 @@
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="durationMinutes" lowerBound="1"
         eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="stepMinutes" lowerBound="1"
-        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+        eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt" defaultValueLiteral="5"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="classroom" lowerBound="1"
         eType="#//Classroom"/>
   </eClassifiers>
@@ -197,7 +200,7 @@
       <details key="constraints" value="WF07_NonEmptyNotification"/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore/OCL/Pivot">
-      <details key="WF07_NonEmptyNotification" value="&#xA;&#x9;&#x9;&#x9;self.message &lt;> null and self.message.size() > 0"/>
+      <details key="WF07_NonEmptyNotification" value="&#xA;&#x9;&#x9;&#x9;self.message &lt;> null and self.message.trim().size() > 0"/>
     </eAnnotations>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="message" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
   </eClassifiers>
