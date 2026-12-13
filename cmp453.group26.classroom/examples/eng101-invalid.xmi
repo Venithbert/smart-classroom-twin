@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<classroom:CampusTwin
+    xmi:version="2.0"
+    xmlns:xmi="http://www.omg.org/XMI"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:classroom="http://www.hacettepe.edu.tr/cmp453/group26/classroom"
+    xsi:schemaLocation="http://www.hacettepe.edu.tr/cmp453/group26/classroom ../model/classroom.ecore">
+  <classrooms
+      id="ENG-101"
+      name="Engineering Building Classroom"
+      capacity="-10"
+      floor="1">
+    <equipment
+        xsi:type="classroom:Projector"
+        id="P1"/>
+    <equipment
+        xsi:type="classroom:Light"
+        id="L1"/>
+    <equipment
+        xsi:type="classroom:HVAC"
+        id="AC1"/>
+    <sensors
+        id="OS1"
+        intervalMinutes="5"/>
+    <sensors
+        id="TS1"
+        type="TEMPERATURE"
+        intervalMinutes="5"/>
+    <sensors
+        id="IS1"
+        type="ILLUMINANCE"
+        intervalMinutes="5"/>
+  </classrooms>
+  <simulations
+      name="ENG-101 Simulation"
+      startMinute="540"
+      durationMinutes="120"
+      stepMinutes="5"
+      classroom="//@classrooms.0"/>
+  <courses code="CENG301"
+      name="Software Engineering"
+      enrolledCount="95">
+    <slots startMinute="720"
+        endMinute="660"
+        classroom="//@classrooms.0"/>
+  </courses>
+  <rules name="R-01 Automatic Lighting Control"
+      classroom="//@classrooms.0">
+    <conditions
+        durationMinutes="10"/>
+    <actions
+        xsi:type="classroom:PowerAction"
+        equipment="//@classrooms.0/@equipment.1"
+        command="TURN_OFF"/>
+  </rules>
+  <rules name="R-02 Temperature Control"
+      classroom="//@classrooms.0">
+    <conditions
+        operator="GREATER_THAN"/>
+    <conditions
+        metric="TEMPERATURE"
+        operator="GREATER_THAN"
+        threshold="26.0"/>
+    <actions
+        xsi:type="classroom:SetHvacModeAction"
+        equipment="//@classrooms.0/@equipment.2"
+        targetMode="COOLING"/>
+  </rules>
+  <rules name="R-03 Classroom Capacity Warning"
+      classroom="//@classrooms.0">
+    <conditions
+        metric="OCCUPANCY_PERCENT"
+        operator="GREATER_THAN"
+        threshold="90.0"/>
+  </rules>
+</classroom:CampusTwin>
