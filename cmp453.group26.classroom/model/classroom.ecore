@@ -130,10 +130,11 @@
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="ScheduleSlot">
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
-      <details key="constraints" value="DC08_StartBeforeEnd"/>
+      <details key="constraints" value="DC08_StartBeforeEnd WF10_ScheduleSlotBelongsToCourse"/>
     </eAnnotations>
     <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore/OCL/Pivot">
       <details key="DC08_StartBeforeEnd" value="&#xA;&#x9;&#x9;&#x9;self.startMinute >= 0 and self.endMinute &lt;= 1440 and self.startMinute &lt; self.endMinute"/>
+      <details key="WF10_ScheduleSlotBelongsToCourse" value="&#xA;&#x9;&#x9;&#x9;self.oclContainer() &lt;> null and self.oclContainer().oclIsKindOf(Course)"/>
     </eAnnotations>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="day" eType="#//DayOfWeek"/>
     <eStructuralFeatures xsi:type="ecore:EAttribute" name="startMinute" lowerBound="1"
