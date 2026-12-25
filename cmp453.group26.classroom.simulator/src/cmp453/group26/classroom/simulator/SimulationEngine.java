@@ -9,16 +9,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Core Digital Twin simulation engine for the Smart Classroom Twin DSL.
  *
  * Implements:
- * - OR-01: Timestamped sensor readings according to measurement intervals
+ * - Static model validation before execution (ModelValidator: DC-01..DC-15, WF-01..WF-10)
+ * - Strict scenario validation (classroomId, sensorId, sensorType <-> metric match, initial DC-11)
+ * - OR-01: Timestamped sensor readings & periodic sensor polls according to measurement intervals
  * - OR-02: Classroom digital state updates from sensor readings
  * - OR-03: Automation rule evaluation (=, >, <, implicit AND, OCCUPANCY_PERCENT)
  * - OR-04: Action execution (PowerAction, SetHvacModeAction, NotifyAction)
@@ -69,21 +73,33 @@ public class SimulationEngine {
     }
 
     /**
-     * Runs the first simulation defined in the CampusTwin model (or the one matching scenario.classroomId).
+     * Validates the model, resolves the simulation matching scenario.classroomId (strictly if specified),
+     * and executes the digital twin simulation.
      */
     public static SimulationResult run(CampusTwin twin, ScenarioInput scenario) {
+        ModelValidator.validateOrThrow(twin);
+
         if (twin.simulations.isEmpty()) {
             throw new IllegalArgumentException("Model contains no Simulation configuration.");
         }
-        SimulationConfig chosenSim = twin.simulations.get(0);
-        if (scenario.classroomId != null && !scenario.classroomId.isEmpty()) {
+
+        SimulationConfig chosenSim = null;
+        if (scenario.classroomId != null && !scenario.classroomId.trim().isEmpty()) {
+            String requestedId = scenario.classroomId.trim();
             for (SimulationConfig s : twin.simulations) {
-                if (s.classroom != null && scenario.classroomId.equals(s.classroom.id)) {
+                if (s.classroom != null && requestedId.equals(s.classroom.id)) {
                     chosenSim = s;
                     break;
                 }
             }
+            if (chosenSim == null) {
+                throw new IllegalArgumentException("Scenario classroomId '" + requestedId
+                        + "' does not match any Simulation target classroom in the model.");
+            }
+        } else {
+            chosenSim = twin.simulations.get(0);
         }
+
         return run(twin, chosenSim, scenario);
     }
 
@@ -91,12 +107,40 @@ public class SimulationEngine {
      * Executes a specific SimulationConfig against a ScenarioInput JSON payload.
      */
     public static SimulationResult run(CampusTwin twin, SimulationConfig sim, ScenarioInput scenario) {
+        ModelValidator.validateOrThrow(twin);
+
         Classroom classroom = sim.classroom;
         if (classroom == null) {
             throw new IllegalArgumentException("Simulation '" + sim.name + "' has no target Classroom.");
         }
-        if (sim.durationMinutes <= 0 || sim.stepMinutes <= 0) {
-            throw new IllegalArgumentException("DC-15 violation: durationMinutes and stepMinutes must be positive.");
+        if (scenario.classroomId != null && !scenario.classroomId.trim().isEmpty()
+                && !scenario.classroomId.trim().equals(classroom.id)) {
+            throw new IllegalArgumentException("Scenario classroomId '" + scenario.classroomId
+                    + "' does not match simulation classroom '" + classroom.id + "'.");
+        }
+
+        // Validate initial occupancy strictly with DC-11 before starting simulation
+        if (!isValidOccupancy(scenario.initialState.occupancy, classroom.capacity)) {
+            throw new IllegalArgumentException(String.format(Locale.US,
+                    "DC-11 VIOLATION in initialState: occupancy=%s is invalid for classroom '%s' (must be integer in [0, %d]).",
+                    formatNum(scenario.initialState.occupancy), classroom.id, classroom.capacity));
+        }
+
+        // Validate all event sensorIds and sensorType <-> metric compatibility upfront
+        for (SensorEvent ev : scenario.events) {
+            if (ev.sensorId != null && !ev.sensorId.isEmpty()) {
+                Sensor sensor = classroom.findSensorById(ev.sensorId);
+                if (sensor == null) {
+                    throw new IllegalArgumentException("Invalid sensorId '" + ev.sensorId
+                            + "' at " + SimulationModel.formatTime(ev.minute)
+                            + ": no such sensor exists in classroom '" + classroom.id + "'.");
+                }
+                if (!sensor.type.name().equals(ev.metric.name())) {
+                    throw new IllegalArgumentException("Sensor type mismatch at " + SimulationModel.formatTime(ev.minute)
+                            + ": sensor '" + sensor.id + "' has type " + sensor.type.name()
+                            + " but event specifies metric " + ev.metric.name() + ".");
+                }
+            }
         }
 
         // Collect rules scoped to this classroom
@@ -107,11 +151,12 @@ public class SimulationEngine {
             }
         }
 
-        // Initialize runtime state (deep copy of equipment so original model is never mutated)
+        // Initialize runtime state (deep copy of equipment so original design-time model is never mutated)
         ClassroomRuntimeState state = new ClassroomRuntimeState();
         for (Equipment eq : classroom.equipment) {
             state.equipmentById.put(eq.id, eq.copy());
         }
+        state.occupancy = (int) scenario.initialState.occupancy;
         state.temperature = scenario.initialState.temperature;
         state.illuminance = scenario.initialState.illuminance;
 
@@ -120,20 +165,9 @@ public class SimulationEngine {
         // Print model & scenario header
         printHeader(sim, classroom, scopedRules, scenario);
 
-        // Validate initial occupancy with DC-11
-        if (isValidOccupancy(scenario.initialState.occupancy, classroom.capacity)) {
-            state.occupancy = (int) scenario.initialState.occupancy;
-            log(result, sim.startMinute, "INIT",
-                    String.format(Locale.US, "Initial state loaded: occupancy=%d/%d, temperature=%.1f C, illuminance=%.1f lux",
-                            state.occupancy, classroom.capacity, state.temperature, state.illuminance));
-        } else {
-            state.occupancy = 0;
-            String msg = String.format(Locale.US,
-                    "DC-11 VIOLATION in initialState: occupancy=%.2f is invalid for classroom '%s' (must be integer in [0, %d]). Defaulting to 0.",
-                    scenario.initialState.occupancy, classroom.id, classroom.capacity);
-            result.dc11Violations.add(SimulationModel.formatTime(sim.startMinute) + " - " + msg);
-            log(result, sim.startMinute, "DC11_VIOLATION", msg);
-        }
+        log(result, sim.startMinute, "INIT",
+                String.format(Locale.US, "Initial state loaded: occupancy=%d/%d, temperature=%.1f C, illuminance=%.1f lux",
+                        state.occupancy, classroom.capacity, state.temperature, state.illuminance));
 
         // Per-condition temporal timers: condition -> minute when it continuously became true (null if currently false)
         Map<Condition, Integer> conditionTrueSince = new HashMap<>();
@@ -144,19 +178,41 @@ public class SimulationEngine {
         }
 
         int endMinute = sim.startMinute + sim.durationMinutes;
+
+        // Partition events: ignore out-of-window events with explicit warning
+        List<SensorEvent> inWindowEvents = new ArrayList<>();
+        for (SensorEvent ev : scenario.events) {
+            if (ev.minute < sim.startMinute || ev.minute > endMinute) {
+                log(result, sim.startMinute, "OUT_OF_WINDOW",
+                        String.format(Locale.US, "Ignored event at %s (%s=%s): outside simulation window [%s, %s].",
+                                SimulationModel.formatTime(ev.minute), ev.metric.name(), formatNum(ev.value),
+                                SimulationModel.formatTime(sim.startMinute), SimulationModel.formatTime(endMinute)));
+            } else {
+                inWindowEvents.add(ev);
+            }
+        }
+
         int eventCursor = 0;
 
         // Main discrete-time simulation loop
         for (int t = sim.startMinute; t <= endMinute; t += sim.stepMinutes) {
             // 1. Apply all scheduled JSON sensor events up to current tick t
             List<SensorEvent> tickEvents = new ArrayList<>();
-            while (eventCursor < scenario.events.size() && scenario.events.get(eventCursor).minute <= t) {
-                tickEvents.add(scenario.events.get(eventCursor));
+            while (eventCursor < inWindowEvents.size() && inWindowEvents.get(eventCursor).minute <= t) {
+                tickEvents.add(inWindowEvents.get(eventCursor));
                 eventCursor++;
             }
 
-            boolean stateChanged = false;
+            Set<String> reportedSensorsThisTick = new HashSet<>();
+            Set<MetricType> reportedMetricsWithoutSensorId = new HashSet<>();
+
             for (SensorEvent ev : tickEvents) {
+                if (ev.sensorId != null && !ev.sensorId.isEmpty()) {
+                    reportedSensorsThisTick.add(ev.sensorId);
+                } else {
+                    reportedMetricsWithoutSensorId.add(ev.metric);
+                }
+
                 String sensorLabel = (ev.sensorId != null && !ev.sensorId.isEmpty()) ? ev.sensorId : ev.metric.name();
                 String noteSuffix = (ev.note != null && !ev.note.isEmpty()) ? " (" + ev.note + ")" : "";
                 log(result, t, "SENSOR_READING",
@@ -176,7 +232,6 @@ public class SimulationEngine {
                             if (newOcc != state.occupancy) {
                                 int oldOcc = state.occupancy;
                                 state.occupancy = newOcc;
-                                stateChanged = true;
                                 double pct = (state.occupancy * 100.0) / classroom.capacity;
                                 log(result, t, "STATE_CHANGE",
                                         String.format(Locale.US, "Classroom %s occupancy: %d -> %d (%.1f%% of capacity %d)",
@@ -188,7 +243,6 @@ public class SimulationEngine {
                         if (Math.abs(ev.value - state.temperature) > 1e-9) {
                             double oldTemp = state.temperature;
                             state.temperature = ev.value;
-                            stateChanged = true;
                             log(result, t, "STATE_CHANGE",
                                     String.format(Locale.US, "Classroom %s temperature: %.1f C -> %.1f C",
                                             classroom.id, oldTemp, state.temperature));
@@ -198,31 +252,30 @@ public class SimulationEngine {
                         if (Math.abs(ev.value - state.illuminance) > 1e-9) {
                             double oldLux = state.illuminance;
                             state.illuminance = ev.value;
-                            stateChanged = true;
                             log(result, t, "STATE_CHANGE",
                                     String.format(Locale.US, "Classroom %s illuminance: %.1f lux -> %.1f lux",
                                             classroom.id, oldLux, state.illuminance));
                         }
                         break;
                     default:
-                        log(result, t, "WARNING", "Unsupported direct sensor metric in JSON event: " + ev.metric);
-                        break;
+                        throw new IllegalArgumentException("Unsupported sensor metric: " + ev.metric);
                 }
             }
 
-            // Emit periodic sensor heartbeat readings (OR-01) when no explicit event occurred for that sensor
-            if (tickEvents.isEmpty()) {
-                for (Sensor sensor : classroom.sensors) {
-                    int elapsedFromStart = t - sim.startMinute;
-                    if (sensor.intervalMinutes > 0 && elapsedFromStart % sensor.intervalMinutes == 0) {
-                        double val = currentSensorValue(sensor.type, state);
-                        result.eventLog.add(new LogEntry(t, "SENSOR_POLL",
-                                String.format(Locale.US, "Sensor %s [%s] = %s", sensor.id, sensor.type.name(), formatNum(val))));
-                    }
+            // 2. Emit periodic SENSOR_POLL readings (OR-01) for every due sensor that did not already have an explicit event at tick t
+            int elapsedFromStart = t - sim.startMinute;
+            for (Sensor sensor : classroom.sensors) {
+                boolean due = sensor.intervalMinutes > 0 && (elapsedFromStart % sensor.intervalMinutes == 0);
+                boolean alreadyReported = reportedSensorsThisTick.contains(sensor.id)
+                        || reportedMetricsWithoutSensorId.contains(MetricType.valueOf(sensor.type.name()));
+                if (due && !alreadyReported) {
+                    double val = currentSensorValue(sensor.type, state);
+                    result.eventLog.add(new LogEntry(t, "SENSOR_POLL",
+                            String.format(Locale.US, "Sensor %s [%s] = %s", sensor.id, sensor.type.name(), formatNum(val))));
                 }
             }
 
-            // 2. Evaluate all automation rules scoped to this classroom (OR-03, OR-05, Assumption 7)
+            // 3. Evaluate all automation rules scoped to this classroom (OR-03, OR-05, Assumption 7)
             for (AutomationRule rule : scopedRules) {
                 boolean allConditionsSatisfied = true;
 
@@ -272,7 +325,6 @@ public class SimulationEngine {
                     result.triggeredRuleSummary.add(triggerSummary);
                     log(result, t, "RULE_TRIGGERED", "Rule '" + rule.name + "' triggered.");
 
-                    // Execute all actions of the triggered rule (OR-04)
                     for (Action action : rule.actions) {
                         executeAction(result, state, t, rule, action);
                     }
@@ -281,10 +333,6 @@ public class SimulationEngine {
                     log(result, t, "RULE_REARMED",
                             "Rule '" + rule.name + "' condition no longer holds; re-armed for future triggers.");
                 }
-            }
-
-            if (stateChanged) {
-                // State transitions already printed cleanly above
             }
         }
 

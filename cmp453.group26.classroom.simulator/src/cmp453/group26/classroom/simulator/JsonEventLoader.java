@@ -49,7 +49,8 @@ public class JsonEventLoader {
     @SuppressWarnings("unchecked")
     public static ScenarioInput load(String jsonFilePath) throws Exception {
         String content = Files.readString(Path.of(jsonFilePath), StandardCharsets.UTF_8);
-        Object parsed = new SimpleJsonParser(content).parseValue();
+        SimpleJsonParser parser = new SimpleJsonParser(content);
+        Object parsed = parser.parseRoot();
         if (!(parsed instanceof Map)) {
             throw new IllegalArgumentException("JSON root must be an object.");
         }
@@ -71,13 +72,24 @@ public class JsonEventLoader {
         if (root.get("events") instanceof List) {
             List<Object> rawEvents = (List<Object>) root.get("events");
             for (Object item : rawEvents) {
-                if (!(item instanceof Map)) continue;
+                if (!(item instanceof Map)) {
+                    throw new IllegalArgumentException("Each item in 'events' must be a JSON object.");
+                }
                 Map<String, Object> evMap = (Map<String, Object>) item;
                 SensorEvent ev = new SensorEvent();
                 ev.minute = parseTimeToMinutes(evMap.containsKey("time") ? evMap.get("time") : evMap.get("minute"));
-                ev.sensorId = evMap.get("sensorId") != null ? evMap.get("sensorId").toString() : "";
+                ev.sensorId = evMap.get("sensorId") != null ? evMap.get("sensorId").toString().trim() : "";
                 String metricStr = evMap.get("metric") != null ? evMap.get("metric").toString().trim().toUpperCase() : "";
+                if (metricStr.isEmpty()) {
+                    throw new IllegalArgumentException("Event at " + SimulationModel.formatTime(ev.minute) + " is missing 'metric'.");
+                }
                 ev.metric = MetricType.valueOf(metricStr);
+                if (ev.metric == MetricType.OCCUPANCY_PERCENT) {
+                    throw new IllegalArgumentException("OCCUPANCY_PERCENT is a derived metric and cannot be provided as a raw sensor event.");
+                }
+                if (!evMap.containsKey("value") || evMap.get("value") == null) {
+                    throw new IllegalArgumentException("Event at " + SimulationModel.formatTime(ev.minute) + " is missing 'value'.");
+                }
                 ev.value = toDouble(evMap.get("value"), 0.0);
                 ev.note = evMap.get("note") != null ? evMap.get("note").toString() : "";
                 scenario.events.add(ev);
@@ -92,16 +104,33 @@ public class JsonEventLoader {
             throw new IllegalArgumentException("Event is missing 'time' field.");
         }
         if (raw instanceof Number) {
-            return ((Number) raw).intValue();
+            int mins = ((Number) raw).intValue();
+            if (mins < 0 || mins > 1440) {
+                throw new IllegalArgumentException("Event minute out of valid day range [0, 1440]: " + mins);
+            }
+            return mins;
         }
         String s = raw.toString().trim();
         if (s.contains(":")) {
             String[] parts = s.split(":");
+            if (parts.length != 2) {
+                throw new IllegalArgumentException("Invalid HH:MM time format: '" + s + "'");
+            }
             int hours = Integer.parseInt(parts[0].trim());
             int mins = Integer.parseInt(parts[1].trim());
+            if ((hours == 24 && mins == 0)) {
+                return 1440;
+            }
+            if (hours < 0 || hours > 23 || mins < 0 || mins > 59) {
+                throw new IllegalArgumentException("Invalid HH:MM time value: '" + s + "'");
+            }
             return hours * 60 + mins;
         }
-        return Integer.parseInt(s);
+        int mins = Integer.parseInt(s);
+        if (mins < 0 || mins > 1440) {
+            throw new IllegalArgumentException("Event minute out of valid day range [0, 1440]: " + mins);
+        }
+        return mins;
     }
 
     private static double toDouble(Object obj, double defaultVal) {
@@ -118,6 +147,15 @@ public class JsonEventLoader {
 
         SimpleJsonParser(String src) {
             this.src = src;
+        }
+
+        Object parseRoot() {
+            Object val = parseValue();
+            skipWhitespace();
+            if (pos < src.length()) {
+                throw new IllegalArgumentException("Unexpected trailing content in JSON at position " + pos);
+            }
+            return val;
         }
 
         Object parseValue() {

@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 /**
  * Loads any EMF/XMI model conforming to classroom.ecore (including dynamic .xmi
  * models from Submission 1 and Sirius .classroom models) directly into SimulationModel.
- * Respects all EMF default attribute values defined in classroom.ecore.
+ * Matches exact EMF default attribute values defined in classroom.ecore.
  */
 public class XmiModelLoader {
 
@@ -36,14 +36,25 @@ public class XmiModelLoader {
         Document doc = builder.parse(file);
         Element root = doc.getDocumentElement();
 
+        String rootLocal = root.getLocalName() != null ? root.getLocalName() : root.getTagName();
+        if ("Sensor".equals(rootLocal)) {
+            throw new IllegalArgumentException("DC05_SensorBelongsToClassroom: Standalone orphan Sensor cannot be loaded as model root.");
+        }
+        if ("ScheduleSlot".equals(rootLocal)) {
+            throw new IllegalArgumentException("WF10_ScheduleSlotBelongsToCourse: Standalone orphan ScheduleSlot cannot be loaded as model root.");
+        }
+        if (!"CampusTwin".equals(rootLocal)) {
+            throw new IllegalArgumentException("Invalid model root element '<" + rootLocal + ">': expected 'CampusTwin'.");
+        }
+
         CampusTwin twin = new CampusTwin();
-        twin.name = getAttr(root, "name", file.getName());
+        twin.name = getAttr(root, "name", "");
 
         // 1. Parse Classrooms (with contained Equipment and Sensors)
         for (Element clsEl : directChildren(root, "classrooms")) {
             Classroom c = new Classroom();
             c.id = getAttr(clsEl, "id", "");
-            c.name = getAttr(clsEl, "name", "");
+            c.name = getAttr(clsEl, "name", null);
             c.capacity = getIntAttr(clsEl, "capacity", 0);
             c.floor = getIntAttr(clsEl, "floor", 0);
 
@@ -57,18 +68,19 @@ public class XmiModelLoader {
                 } else if (xsiType.endsWith("HVAC")) {
                     kind = EquipmentKind.HVAC;
                 } else {
-                    throw new IllegalArgumentException("Unknown equipment xsi:type: " + xsiType);
+                    throw new IllegalArgumentException("DC07: Unknown equipment xsi:type: " + xsiType);
                 }
-                String eqId = getAttr(eqEl, "id", "");
-                OperationalState state = OperationalState.valueOf(getAttr(eqEl, "state", "ACTIVE"));
-                HvacMode mode = HvacMode.valueOf(getAttr(eqEl, "mode", "OFF"));
+                String eqId = getAttr(eqEl, "id", null);
+                OperationalState state = OperationalState.valueOf(getEnumAttr(eqEl, "state", "ACTIVE"));
+                HvacMode mode = HvacMode.valueOf(getEnumAttr(eqEl, "mode", "OFF"));
                 c.equipment.add(new Equipment(eqId, kind, state, mode));
             }
 
             for (Element sEl : directChildren(clsEl, "sensors")) {
-                String sId = getAttr(sEl, "id", "");
-                SensorType sType = SensorType.valueOf(getAttr(sEl, "type", "OCCUPANCY"));
-                int interval = getIntAttr(sEl, "intervalMinutes", 5);
+                String sId = getAttr(sEl, "id", null);
+                SensorType sType = SensorType.valueOf(getEnumAttr(sEl, "type", "OCCUPANCY"));
+                // Ecore default for EInt intervalMinutes is 0 (no defaultValueLiteral)
+                int interval = getIntAttr(sEl, "intervalMinutes", 0);
                 c.sensors.add(new Sensor(sId, sType, interval));
             }
 
@@ -78,16 +90,16 @@ public class XmiModelLoader {
         // 2. Parse Courses & ScheduleSlots
         for (Element courseEl : directChildren(root, "courses")) {
             Course course = new Course();
-            course.code = getAttr(courseEl, "code", "");
-            course.name = getAttr(courseEl, "name", "");
+            course.code = getAttr(courseEl, "code", null);
+            course.name = getAttr(courseEl, "name", null);
             course.enrolledCount = getIntAttr(courseEl, "enrolledCount", 0);
 
             for (Element slotEl : directChildren(courseEl, "slots")) {
                 ScheduleSlot slot = new ScheduleSlot();
-                slot.day = DayOfWeek.valueOf(getAttr(slotEl, "day", "MONDAY"));
+                slot.day = DayOfWeek.valueOf(getEnumAttr(slotEl, "day", "MONDAY"));
                 slot.startMinute = getIntAttr(slotEl, "startMinute", 0);
                 slot.endMinute = getIntAttr(slotEl, "endMinute", 0);
-                slot.classroom = resolveClassroom(twin, getAttr(slotEl, "classroom", ""));
+                slot.classroom = resolveClassroom(twin, getAttr(slotEl, "classroom", null));
                 course.slots.add(slot);
             }
             twin.courses.add(course);
@@ -96,12 +108,12 @@ public class XmiModelLoader {
         // 3. Parse AutomationRules (with Conditions and Actions)
         for (Element ruleEl : directChildren(root, "rules")) {
             AutomationRule rule = new AutomationRule();
-            rule.name = getAttr(ruleEl, "name", "");
-            rule.classroom = resolveClassroom(twin, getAttr(ruleEl, "classroom", ""));
+            rule.name = getAttr(ruleEl, "name", null);
+            rule.classroom = resolveClassroom(twin, getAttr(ruleEl, "classroom", null));
 
             for (Element condEl : directChildren(ruleEl, "conditions")) {
-                MetricType metric = MetricType.valueOf(getAttr(condEl, "metric", "OCCUPANCY"));
-                ComparisonOp op = ComparisonOp.valueOf(getAttr(condEl, "operator", "EQUALS"));
+                MetricType metric = MetricType.valueOf(getEnumAttr(condEl, "metric", "OCCUPANCY"));
+                ComparisonOp op = ComparisonOp.valueOf(getEnumAttr(condEl, "operator", "EQUALS"));
                 double threshold = getDoubleAttr(condEl, "threshold", 0.0);
                 int duration = getIntAttr(condEl, "durationMinutes", 0);
                 rule.conditions.add(new Condition(metric, op, threshold, duration));
@@ -110,15 +122,15 @@ public class XmiModelLoader {
             for (Element actEl : directChildren(ruleEl, "actions")) {
                 String xsiType = getXsiType(actEl);
                 if (xsiType.endsWith("PowerAction")) {
-                    Equipment target = resolveEquipment(twin, getAttr(actEl, "equipment", ""));
-                    PowerCommand cmd = PowerCommand.valueOf(getAttr(actEl, "command", "TURN_ON"));
+                    Equipment target = resolveEquipment(twin, getAttr(actEl, "equipment", null));
+                    PowerCommand cmd = PowerCommand.valueOf(getEnumAttr(actEl, "command", "TURN_ON"));
                     rule.actions.add(new PowerAction(target, cmd));
                 } else if (xsiType.endsWith("SetHvacModeAction")) {
-                    Equipment target = resolveEquipment(twin, getAttr(actEl, "equipment", ""));
-                    HvacMode targetMode = HvacMode.valueOf(getAttr(actEl, "targetMode", "OFF"));
+                    Equipment target = resolveEquipment(twin, getAttr(actEl, "equipment", null));
+                    HvacMode targetMode = HvacMode.valueOf(getEnumAttr(actEl, "targetMode", "OFF"));
                     rule.actions.add(new SetHvacModeAction(target, targetMode));
                 } else if (xsiType.endsWith("NotifyAction")) {
-                    String msg = getAttr(actEl, "message", "");
+                    String msg = getAttr(actEl, "message", null);
                     rule.actions.add(new NotifyAction(msg));
                 } else {
                     throw new IllegalArgumentException("Unknown action xsi:type: " + xsiType);
@@ -128,14 +140,14 @@ public class XmiModelLoader {
             twin.rules.add(rule);
         }
 
-        // 4. Parse Simulations
+        // 4. Parse Simulations (matching exact classroom.ecore defaults: startMinute=0, durationMinutes=0, stepMinutes=5)
         for (Element simEl : directChildren(root, "simulations")) {
             SimulationConfig sim = new SimulationConfig();
-            sim.name = getAttr(simEl, "name", "Default Simulation");
-            sim.startMinute = getIntAttr(simEl, "startMinute", 540);
-            sim.durationMinutes = getIntAttr(simEl, "durationMinutes", 120);
+            sim.name = getAttr(simEl, "name", "");
+            sim.startMinute = getIntAttr(simEl, "startMinute", 0);
+            sim.durationMinutes = getIntAttr(simEl, "durationMinutes", 0);
             sim.stepMinutes = getIntAttr(simEl, "stepMinutes", 5);
-            sim.classroom = resolveClassroom(twin, getAttr(simEl, "classroom", ""));
+            sim.classroom = resolveClassroom(twin, getAttr(simEl, "classroom", null));
             twin.simulations.add(sim);
         }
 
@@ -150,8 +162,8 @@ public class XmiModelLoader {
             if (idx >= 0 && idx < twin.classrooms.size()) {
                 return twin.classrooms.get(idx);
             }
+            return null;
         }
-        // Fallback: lookup by classroom ID directly
         return twin.findClassroomById(ref);
     }
 
@@ -167,8 +179,8 @@ public class XmiModelLoader {
                     return c.equipment.get(eIdx);
                 }
             }
+            return null;
         }
-        // Fallback: lookup by equipment ID across classrooms
         for (Classroom c : twin.classrooms) {
             Equipment eq = c.findEquipmentById(ref);
             if (eq != null) return eq;
@@ -200,10 +212,15 @@ public class XmiModelLoader {
         return val != null ? val : "";
     }
 
-    private static String getAttr(Element el, String name, String defaultVal) {
+    private static String getAttr(Element el, String name, String defaultWhenAbsent) {
+        if (!el.hasAttribute(name)) return defaultWhenAbsent;
+        return el.getAttribute(name);
+    }
+
+    private static String getEnumAttr(Element el, String name, String defaultVal) {
         if (!el.hasAttribute(name)) return defaultVal;
         String val = el.getAttribute(name);
-        return (val == null || val.isEmpty()) ? defaultVal : val;
+        return (val == null || val.isEmpty()) ? defaultVal : val.trim();
     }
 
     private static int getIntAttr(Element el, String name, int defaultVal) {
