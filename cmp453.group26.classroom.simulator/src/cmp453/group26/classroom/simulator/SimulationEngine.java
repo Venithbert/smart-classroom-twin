@@ -100,7 +100,7 @@ public class SimulationEngine {
             chosenSim = twin.simulations.get(0);
         }
 
-        return run(twin, chosenSim, scenario);
+        return runValidated(twin, chosenSim, scenario);
     }
 
     /**
@@ -108,6 +108,10 @@ public class SimulationEngine {
      */
     public static SimulationResult run(CampusTwin twin, SimulationConfig sim, ScenarioInput scenario) {
         ModelValidator.validateOrThrow(twin);
+        return runValidated(twin, sim, scenario);
+    }
+
+    private static SimulationResult runValidated(CampusTwin twin, SimulationConfig sim, ScenarioInput scenario) {
 
         Classroom classroom = sim.classroom;
         if (classroom == null) {
@@ -126,20 +130,22 @@ public class SimulationEngine {
                     formatNum(scenario.initialState.occupancy), classroom.id, classroom.capacity));
         }
 
-        // Validate all event sensorIds and sensorType <-> metric compatibility upfront
+        // Validate all event sensorIds (required) and sensorType <-> metric compatibility upfront
         for (SensorEvent ev : scenario.events) {
-            if (ev.sensorId != null && !ev.sensorId.isEmpty()) {
-                Sensor sensor = classroom.findSensorById(ev.sensorId);
-                if (sensor == null) {
-                    throw new IllegalArgumentException("Invalid sensorId '" + ev.sensorId
-                            + "' at " + SimulationModel.formatTime(ev.minute)
-                            + ": no such sensor exists in classroom '" + classroom.id + "'.");
-                }
-                if (!sensor.type.name().equals(ev.metric.name())) {
-                    throw new IllegalArgumentException("Sensor type mismatch at " + SimulationModel.formatTime(ev.minute)
-                            + ": sensor '" + sensor.id + "' has type " + sensor.type.name()
-                            + " but event specifies metric " + ev.metric.name() + ".");
-                }
+            if (ev.sensorId == null || ev.sensorId.trim().isEmpty()) {
+                throw new IllegalArgumentException("Missing or blank sensorId at "
+                        + SimulationModel.formatTime(ev.minute) + " for metric " + ev.metric.name() + ".");
+            }
+            Sensor sensor = classroom.findSensorById(ev.sensorId.trim());
+            if (sensor == null) {
+                throw new IllegalArgumentException("Invalid sensorId '" + ev.sensorId
+                        + "' at " + SimulationModel.formatTime(ev.minute)
+                        + ": no such sensor exists in classroom '" + classroom.id + "'.");
+            }
+            if (!sensor.type.name().equals(ev.metric.name())) {
+                throw new IllegalArgumentException("Sensor type mismatch at " + SimulationModel.formatTime(ev.minute)
+                        + ": sensor '" + sensor.id + "' has type " + sensor.type.name()
+                        + " but event specifies metric " + ev.metric.name() + ".");
             }
         }
 
@@ -204,16 +210,16 @@ public class SimulationEngine {
             }
 
             Set<String> reportedSensorsThisTick = new HashSet<>();
-            Set<MetricType> reportedMetricsWithoutSensorId = new HashSet<>();
 
             for (SensorEvent ev : tickEvents) {
-                if (ev.sensorId != null && !ev.sensorId.isEmpty()) {
-                    reportedSensorsThisTick.add(ev.sensorId);
-                } else {
-                    reportedMetricsWithoutSensorId.add(ev.metric);
+                if (ev.minute != t) {
+                    log(result, t, "UNALIGNED_EVENT",
+                            String.format(Locale.US, "Event timestamp %s (%s) is not aligned to step interval (%d min); processed at simulation tick %s.",
+                                    SimulationModel.formatTime(ev.minute), ev.sensorId, sim.stepMinutes, SimulationModel.formatTime(t)));
                 }
+                reportedSensorsThisTick.add(ev.sensorId.trim());
 
-                String sensorLabel = (ev.sensorId != null && !ev.sensorId.isEmpty()) ? ev.sensorId : ev.metric.name();
+                String sensorLabel = ev.sensorId.trim();
                 String noteSuffix = (ev.note != null && !ev.note.isEmpty()) ? " (" + ev.note + ")" : "";
                 log(result, t, "SENSOR_READING",
                         String.format(Locale.US, "Sensor %s [%s] = %s%s",
@@ -266,8 +272,7 @@ public class SimulationEngine {
             int elapsedFromStart = t - sim.startMinute;
             for (Sensor sensor : classroom.sensors) {
                 boolean due = sensor.intervalMinutes > 0 && (elapsedFromStart % sensor.intervalMinutes == 0);
-                boolean alreadyReported = reportedSensorsThisTick.contains(sensor.id)
-                        || reportedMetricsWithoutSensorId.contains(MetricType.valueOf(sensor.type.name()));
+                boolean alreadyReported = reportedSensorsThisTick.contains(sensor.id);
                 if (due && !alreadyReported) {
                     double val = currentSensorValue(sensor.type, state);
                     result.eventLog.add(new LogEntry(t, "SENSOR_POLL",

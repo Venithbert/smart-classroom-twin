@@ -13,15 +13,9 @@ import java.util.Map;
 
 /**
  * Zero-dependency pure-Java JSON parser for Smart Classroom Twin scenario input files.
- * Supports the team's agreed JSON schema:
- * {
- *   "scenarioName": "...",
- *   "classroomId": "ENG-101",
- *   "initialState": { "occupancy": 0, "temperature": 22.0, "illuminance": 300.0 },
- *   "events": [
- *     { "time": "09:00", "sensorId": "OS1", "metric": "OCCUPANCY", "value": 95, "note": "..." }
- *   ]
- * }
+ * Strictly validates JSON syntax (no duplicate keys, no trailing content),
+ * strict numeric types (rejects null/string/boolean for numbers), required sensorId,
+ * valid HH:MM timestamps, and raw sensor metrics.
  */
 public class JsonEventLoader {
 
@@ -57,41 +51,69 @@ public class JsonEventLoader {
         Map<String, Object> root = (Map<String, Object>) parsed;
         ScenarioInput scenario = new ScenarioInput();
 
-        if (root.containsKey("scenarioName") && root.get("scenarioName") != null) {
-            scenario.scenarioName = root.get("scenarioName").toString();
+        if (root.containsKey("scenarioName")) {
+            scenario.scenarioName = requireString(root.get("scenarioName"), "scenarioName");
         }
-        if (root.containsKey("classroomId") && root.get("classroomId") != null) {
-            scenario.classroomId = root.get("classroomId").toString();
+        if (root.containsKey("classroomId")) {
+            scenario.classroomId = requireString(root.get("classroomId"), "classroomId");
         }
-        if (root.get("initialState") instanceof Map) {
-            Map<String, Object> init = (Map<String, Object>) root.get("initialState");
-            scenario.initialState.occupancy = toDouble(init.get("occupancy"), 0.0);
-            scenario.initialState.temperature = toDouble(init.get("temperature"), 22.0);
-            scenario.initialState.illuminance = toDouble(init.get("illuminance"), 300.0);
+        if (root.containsKey("initialState")) {
+            Object initObj = root.get("initialState");
+            if (!(initObj instanceof Map)) {
+                throw new IllegalArgumentException("'initialState' must be a JSON object.");
+            }
+            Map<String, Object> init = (Map<String, Object>) initObj;
+            if (init.containsKey("occupancy")) {
+                scenario.initialState.occupancy = requireNumber(init.get("occupancy"), "initialState.occupancy");
+            }
+            if (init.containsKey("temperature")) {
+                scenario.initialState.temperature = requireNumber(init.get("temperature"), "initialState.temperature");
+            }
+            if (init.containsKey("illuminance")) {
+                scenario.initialState.illuminance = requireNumber(init.get("illuminance"), "initialState.illuminance");
+            }
         }
-        if (root.get("events") instanceof List) {
-            List<Object> rawEvents = (List<Object>) root.get("events");
-            for (Object item : rawEvents) {
+        if (root.containsKey("events")) {
+            Object eventsObj = root.get("events");
+            if (!(eventsObj instanceof List)) {
+                throw new IllegalArgumentException("'events' must be a JSON array.");
+            }
+            List<Object> rawEvents = (List<Object>) eventsObj;
+            for (int i = 0; i < rawEvents.size(); i++) {
+                Object item = rawEvents.get(i);
                 if (!(item instanceof Map)) {
-                    throw new IllegalArgumentException("Each item in 'events' must be a JSON object.");
+                    throw new IllegalArgumentException("Event #" + i + " must be a JSON object.");
                 }
                 Map<String, Object> evMap = (Map<String, Object>) item;
                 SensorEvent ev = new SensorEvent();
-                ev.minute = parseTimeToMinutes(evMap.containsKey("time") ? evMap.get("time") : evMap.get("minute"));
-                ev.sensorId = evMap.get("sensorId") != null ? evMap.get("sensorId").toString().trim() : "";
-                String metricStr = evMap.get("metric") != null ? evMap.get("metric").toString().trim().toUpperCase() : "";
-                if (metricStr.isEmpty()) {
-                    throw new IllegalArgumentException("Event at " + SimulationModel.formatTime(ev.minute) + " is missing 'metric'.");
+
+                Object timeRaw = evMap.containsKey("time") ? evMap.get("time") : evMap.get("minute");
+                ev.minute = parseTimeToMinutes(timeRaw);
+
+                if (!evMap.containsKey("sensorId")) {
+                    throw new IllegalArgumentException("Event #" + i + " at " + SimulationModel.formatTime(ev.minute) + " is missing required field 'sensorId'.");
                 }
+                ev.sensorId = requireNonBlankString(evMap.get("sensorId"), "events[" + i + "].sensorId");
+
+                if (!evMap.containsKey("metric")) {
+                    throw new IllegalArgumentException("Event #" + i + " at " + SimulationModel.formatTime(ev.minute) + " is missing required field 'metric'.");
+                }
+                String metricStr = requireNonBlankString(evMap.get("metric"), "events[" + i + "].metric").toUpperCase();
                 ev.metric = MetricType.valueOf(metricStr);
                 if (ev.metric == MetricType.OCCUPANCY_PERCENT) {
                     throw new IllegalArgumentException("OCCUPANCY_PERCENT is a derived metric and cannot be provided as a raw sensor event.");
                 }
-                if (!evMap.containsKey("value") || evMap.get("value") == null) {
-                    throw new IllegalArgumentException("Event at " + SimulationModel.formatTime(ev.minute) + " is missing 'value'.");
+
+                if (!evMap.containsKey("value")) {
+                    throw new IllegalArgumentException("Event #" + i + " at " + SimulationModel.formatTime(ev.minute) + " is missing required field 'value'.");
                 }
-                ev.value = toDouble(evMap.get("value"), 0.0);
-                ev.note = evMap.get("note") != null ? evMap.get("note").toString() : "";
+                ev.value = requireNumber(evMap.get("value"), "events[" + i + "].value");
+
+                if (evMap.containsKey("note") && evMap.get("note") != null) {
+                    ev.note = requireString(evMap.get("note"), "events[" + i + "].note");
+                } else {
+                    ev.note = "";
+                }
                 scenario.events.add(ev);
             }
         }
@@ -103,14 +125,20 @@ public class JsonEventLoader {
         if (raw == null) {
             throw new IllegalArgumentException("Event is missing 'time' field.");
         }
-        if (raw instanceof Number) {
-            int mins = ((Number) raw).intValue();
+        if (raw instanceof Long) {
+            long mins = (Long) raw;
             if (mins < 0 || mins > 1440) {
                 throw new IllegalArgumentException("Event minute out of valid day range [0, 1440]: " + mins);
             }
-            return mins;
+            return (int) mins;
         }
-        String s = raw.toString().trim();
+        if (raw instanceof Double) {
+            throw new IllegalArgumentException("Event minute must be an integer, got decimal: " + raw);
+        }
+        if (!(raw instanceof String)) {
+            throw new IllegalArgumentException("Event 'time' must be a HH:MM string or integer minute.");
+        }
+        String s = ((String) raw).trim();
         if (s.contains(":")) {
             String[] parts = s.split(":");
             if (parts.length != 2) {
@@ -118,7 +146,7 @@ public class JsonEventLoader {
             }
             int hours = Integer.parseInt(parts[0].trim());
             int mins = Integer.parseInt(parts[1].trim());
-            if ((hours == 24 && mins == 0)) {
+            if (hours == 24 && mins == 0) {
                 return 1440;
             }
             if (hours < 0 || hours > 23 || mins < 0 || mins > 59) {
@@ -133,13 +161,35 @@ public class JsonEventLoader {
         return mins;
     }
 
-    private static double toDouble(Object obj, double defaultVal) {
-        if (obj == null) return defaultVal;
-        if (obj instanceof Number) return ((Number) obj).doubleValue();
-        return Double.parseDouble(obj.toString().trim());
+    private static double requireNumber(Object obj, String fieldName) {
+        if (!(obj instanceof Number)) {
+            throw new IllegalArgumentException("Field '" + fieldName + "' must be a JSON number, got: "
+                    + (obj == null ? "null" : obj.getClass().getSimpleName() + " (" + obj + ")"));
+        }
+        double val = ((Number) obj).doubleValue();
+        if (Double.isNaN(val) || Double.isInfinite(val)) {
+            throw new IllegalArgumentException("Field '" + fieldName + "' must be a finite number.");
+        }
+        return val;
     }
 
-    // --- Minimal recursive-descent JSON parser (RFC 8259 subset) ---
+    private static String requireString(Object obj, String fieldName) {
+        if (!(obj instanceof String)) {
+            throw new IllegalArgumentException("Field '" + fieldName + "' must be a JSON string, got: "
+                    + (obj == null ? "null" : obj.getClass().getSimpleName()));
+        }
+        return (String) obj;
+    }
+
+    private static String requireNonBlankString(Object obj, String fieldName) {
+        String s = requireString(obj, fieldName).trim();
+        if (s.isEmpty()) {
+            throw new IllegalArgumentException("Field '" + fieldName + "' cannot be blank.");
+        }
+        return s;
+    }
+
+    // --- Strict recursive-descent JSON parser (RFC 8259 subset, rejects duplicate keys) ---
 
     private static class SimpleJsonParser {
         private final String src;
@@ -184,6 +234,9 @@ public class JsonEventLoader {
             while (true) {
                 skipWhitespace();
                 String key = parseString();
+                if (map.containsKey(key)) {
+                    throw new IllegalArgumentException("Duplicate JSON key: '" + key + "'");
+                }
                 skipWhitespace();
                 expect(':');
                 Object val = parseValue();
@@ -256,18 +309,30 @@ public class JsonEventLoader {
         private Number parseNumber() {
             int start = pos;
             if (peek('-')) pos++;
+            int digitsStart = pos;
             while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+            if (pos == digitsStart) {
+                throw new IllegalArgumentException("Invalid JSON number at position " + start);
+            }
             boolean isFloat = false;
             if (peek('.')) {
                 isFloat = true;
                 pos++;
+                int fracStart = pos;
                 while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+                if (pos == fracStart) {
+                    throw new IllegalArgumentException("Invalid JSON decimal number at position " + start);
+                }
             }
             if (peek('e') || peek('E')) {
                 isFloat = true;
                 pos++;
                 if (peek('+') || peek('-')) pos++;
+                int expStart = pos;
                 while (pos < src.length() && Character.isDigit(src.charAt(pos))) pos++;
+                if (pos == expStart) {
+                    throw new IllegalArgumentException("Invalid JSON exponent at position " + start);
+                }
             }
             String numStr = src.substring(start, pos);
             return isFloat ? Double.parseDouble(numStr) : Long.parseLong(numStr);

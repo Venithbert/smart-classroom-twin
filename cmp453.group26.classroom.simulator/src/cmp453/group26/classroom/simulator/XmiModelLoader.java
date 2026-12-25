@@ -21,6 +21,7 @@ import java.util.regex.Pattern;
  */
 public class XmiModelLoader {
 
+    public static final String EXPECTED_NS_URI = "http://www.hacettepe.edu.tr/cmp453/group26/classroom";
     private static final Pattern CLASSROOM_REF_PATTERN = Pattern.compile("@classrooms(?:\\.(\\d+))?");
     private static final Pattern EQUIPMENT_REF_PATTERN = Pattern.compile("@classrooms(?:\\.(\\d+))?/@equipment(?:\\.(\\d+))?");
 
@@ -35,6 +36,12 @@ public class XmiModelLoader {
         DocumentBuilder builder = factory.newDocumentBuilder();
         Document doc = builder.parse(file);
         Element root = doc.getDocumentElement();
+
+        String nsUri = root.getNamespaceURI();
+        if (!EXPECTED_NS_URI.equals(nsUri)) {
+            throw new IllegalArgumentException("Invalid XMI namespace URI '" + nsUri
+                    + "': expected '" + EXPECTED_NS_URI + "'.");
+        }
 
         String rootLocal = root.getLocalName() != null ? root.getLocalName() : root.getTagName();
         if ("Sensor".equals(rootLocal)) {
