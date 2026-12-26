@@ -3,3 +3,5 @@ bin/
 target/
 *.class
 .DS_Store
+.antlr-generator-*.jar
+*.xtendbin

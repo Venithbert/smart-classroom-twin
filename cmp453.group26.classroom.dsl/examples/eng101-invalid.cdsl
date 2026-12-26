@@ -1,0 +1,39 @@
+campus "Engineering Building Invalid" {
+	classroom ENG-101 "Engineering Building Classroom" capacity -10 floor 1 {
+		projector P1
+		light L1
+		light L1
+		hvac AC1 mode OFF
+		sensor OS1 type OCCUPANCY interval 0 min
+		sensor OS1 type TEMPERATURE interval 5 min
+	}
+
+	classroom ENG-102 "Second Classroom" capacity 60 floor 1 {
+		light L2
+	}
+
+	course CENG301 "Software Engineering" enrolled 95 {
+		slot MONDAY from 540 to 660 in ENG-101
+		slot TUESDAY from 720 to 660 in ENG-101
+	}
+
+	course CENG302 "Overlap Course" enrolled 30 {
+		slot MONDAY from 600 to 700 in ENG-101
+	}
+
+	rule "R-01 Cross Room Action" for ENG-101 {
+		when OCCUPANCY == 0 for 10 min
+		then power TURN_OFF ENG-102.L2
+	}
+
+	rule "R-02 Wrong Target For HVAC" for ENG-101 {
+		when OCCUPANCY > 0 and TEMPERATURE > 26.0
+		then set L1 mode COOLING
+	}
+
+	rule "R-03 Missing Action" for ENG-101 {
+		when OCCUPANCY_PERCENT > 90.0
+	}
+
+	simulation "Bad Sim" classroom ENG-101 start 540 duration 0 step 0
+}

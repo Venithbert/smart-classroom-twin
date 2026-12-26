@@ -1,0 +1,107 @@
+grammar cmp453.group26.classroom.dsl.ClassroomDsl with org.eclipse.xtext.common.Terminals
+
+import "platform:/resource/cmp453.group26.classroom/model/classroom.ecore" as classroom
+import "http://www.eclipse.org/emf/2002/Ecore" as ecore
+
+CampusTwin returns classroom::CampusTwin:
+	'campus' name=STRING '{'
+		(classrooms+=Classroom
+		| courses+=Course
+		| rules+=AutomationRule
+		| simulations+=Simulation)*
+	'}';
+
+Classroom returns classroom::Classroom:
+	'classroom' id=CodeId name=STRING
+	'capacity' capacity=EInt
+	'floor' floor=EInt '{'
+		(equipment+=Equipment | sensors+=Sensor)*
+	'}';
+
+Equipment returns classroom::Equipment:
+	Projector | Light | HVAC;
+
+Projector returns classroom::Projector:
+	'projector' id=CodeId ('state' state=OperationalState)?;
+
+Light returns classroom::Light:
+	'light' id=CodeId ('state' state=OperationalState)?;
+
+HVAC returns classroom::HVAC:
+	'hvac' id=CodeId ('state' state=OperationalState)? ('mode' mode=HvacMode)?;
+
+Sensor returns classroom::Sensor:
+	'sensor' id=CodeId 'type' type=SensorType 'interval' intervalMinutes=EInt 'min';
+
+Course returns classroom::Course:
+	'course' code=CodeId name=STRING 'enrolled' enrolledCount=EInt '{'
+		slots+=ScheduleSlot*
+	'}';
+
+ScheduleSlot returns classroom::ScheduleSlot:
+	'slot' day=DayOfWeek 'from' startMinute=EInt 'to' endMinute=EInt
+	'in' classroom=[classroom::Classroom|CodeId];
+
+AutomationRule returns classroom::AutomationRule:
+	'rule' name=STRING 'for' classroom=[classroom::Classroom|CodeId] '{'
+		('when' conditions+=Condition ('and' conditions+=Condition)*)?
+		('then' actions+=Action*)?
+	'}';
+
+Condition returns classroom::Condition:
+	metric=MetricType operator=ComparisonOp threshold=EDouble
+	('for' durationMinutes=EInt 'min')?;
+
+Action returns classroom::Action:
+	PowerAction | SetHvacModeAction | NotifyAction;
+
+PowerAction returns classroom::PowerAction:
+	'power' command=PowerCommand equipment=[classroom::Equipment|QualifiedCodeId];
+
+SetHvacModeAction returns classroom::SetHvacModeAction:
+	'set' equipment=[classroom::Equipment|QualifiedCodeId] 'mode' targetMode=HvacMode;
+
+NotifyAction returns classroom::NotifyAction:
+	'notify' message=STRING;
+
+Simulation returns classroom::Simulation:
+	'simulation' name=STRING
+	'classroom' classroom=[classroom::Classroom|CodeId]
+	'start' startMinute=EInt
+	'duration' durationMinutes=EInt
+	('step' stepMinutes=EInt)?;
+
+enum OperationalState returns classroom::OperationalState:
+	ACTIVE='ACTIVE' | INACTIVE='INACTIVE';
+
+enum SensorType returns classroom::SensorType:
+	OCCUPANCY='OCCUPANCY' | TEMPERATURE='TEMPERATURE' | ILLUMINANCE='ILLUMINANCE';
+
+enum MetricType returns classroom::MetricType:
+	OCCUPANCY='OCCUPANCY' | OCCUPANCY_PERCENT='OCCUPANCY_PERCENT'
+	| TEMPERATURE='TEMPERATURE' | ILLUMINANCE='ILLUMINANCE';
+
+enum DayOfWeek returns classroom::DayOfWeek:
+	MONDAY='MONDAY' | TUESDAY='TUESDAY' | WEDNESDAY='WEDNESDAY'
+	| THURSDAY='THURSDAY' | FRIDAY='FRIDAY' | SATURDAY='SATURDAY' | SUNDAY='SUNDAY';
+
+enum HvacMode returns classroom::HvacMode:
+	OFF='OFF' | HEATING='HEATING' | COOLING='COOLING' | AUTOMATIC='AUTOMATIC';
+
+enum ComparisonOp returns classroom::ComparisonOp:
+	EQUALS='==' | GREATER_THAN='>' | LESS_THAN='<';
+
+enum PowerCommand returns classroom::PowerCommand:
+	TURN_ON='TURN_ON' | TURN_OFF='TURN_OFF';
+
+CodeId returns ecore::EString:
+	ID ('-' (ID | INT))*;
+
+QualifiedCodeId returns ecore::EString:
+	CodeId ('.' CodeId)*;
+
+EInt returns ecore::EInt:
+	'-'? INT;
+
+EDouble returns ecore::EDouble:
+	'-'? INT ('.' INT)?;
