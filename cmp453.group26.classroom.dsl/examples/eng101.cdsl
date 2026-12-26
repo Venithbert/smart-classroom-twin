@@ -1,0 +1,31 @@
+campus "Engineering Building" {
+	classroom ENG-101 "Engineering Building Classroom" capacity 120 floor 1 {
+		projector P1
+		light L1
+		hvac AC1 mode OFF
+		sensor OS1 type OCCUPANCY interval 5 min
+		sensor TS1 type TEMPERATURE interval 5 min
+		sensor IS1 type ILLUMINANCE interval 5 min
+	}
+
+	course CENG301 "Software Engineering" enrolled 95 {
+		slot MONDAY from 540 to 660 in ENG-101
+	}
+
+	rule "R-01 Automatic Lighting Control" for ENG-101 {
+		when OCCUPANCY == 0 for 10 min
+		then power TURN_OFF L1
+	}
+
+	rule "R-02 Temperature Control" for ENG-101 {
+		when OCCUPANCY > 0 and TEMPERATURE > 26.0
+		then set AC1 mode COOLING
+	}
+
+	rule "R-03 Classroom Capacity Warning" for ENG-101 {
+		when OCCUPANCY_PERCENT > 90.0
+		then notify "Classroom occupancy is approaching its capacity limit."
+	}
+
+	simulation "ENG-101 Simulation" classroom ENG-101 start 540 duration 120 step 5
+}
