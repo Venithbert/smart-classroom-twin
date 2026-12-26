@@ -6,8 +6,15 @@ import cmp453.group26.classroom.Light
 import cmp453.group26.classroom.NotifyAction
 import cmp453.group26.classroom.PowerAction
 import cmp453.group26.classroom.SetHvacModeAction
+import cmp453.group26.classroom.dsl.generator.ClassroomDslGenerator
 import com.google.inject.Inject
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
 import java.util.List
+import org.eclipse.emf.common.util.URI
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl
+import org.eclipse.xtext.generator.GeneratorContext
+import org.eclipse.xtext.generator.InMemoryFileSystemAccess
 import org.eclipse.xtext.testing.InjectWith
 import org.eclipse.xtext.testing.extensions.InjectionExtension
 import org.eclipse.xtext.testing.util.ParseHelper
@@ -25,6 +32,9 @@ class ClassroomDslParsingTest {
 	ParseHelper<CampusTwin> parseHelper
 
 	@Inject extension ValidationTestHelper
+
+	@Inject
+	ClassroomDslGenerator generator
 
 	@Test
 	def void parseAndValidateEng101ValidModel() {
@@ -227,6 +237,74 @@ class ClassroomDslParsingTest {
 		issues.assertHasIssueContaining("WF07_NonEmptyNotification")
 		issues.assertHasIssueContaining("WF08_RequiredClassroomName")
 		issues.assertHasIssueContaining("WF09_RequiredCourseName")
+	}
+
+	@Test
+	def void generatesStandardXmiForEng101() {
+		val result = parseHelper.parse('''
+			campus "Engineering Building" {
+				classroom ENG-101 "Engineering Building Classroom" capacity 120 floor 1 {
+					projector P1
+					light L1
+					hvac AC1 mode OFF
+					sensor OS1 type OCCUPANCY interval 5 min
+					sensor TS1 type TEMPERATURE interval 5 min
+					sensor IS1 type ILLUMINANCE interval 5 min
+				}
+
+				course CENG301 "Software Engineering" enrolled 95 {
+					slot MONDAY from 540 to 660 in ENG-101
+				}
+
+				rule "R-01 Automatic Lighting Control" for ENG-101 {
+					when OCCUPANCY == 0 for 10 min
+					then power TURN_OFF L1
+				}
+
+				rule "R-02 Temperature Control" for ENG-101 {
+					when OCCUPANCY > 0 and TEMPERATURE > 26.0
+					then set AC1 mode COOLING
+				}
+
+				rule "R-03 Classroom Capacity Warning" for ENG-101 {
+					when OCCUPANCY_PERCENT > 90.0
+					then notify "Classroom occupancy is approaching its capacity limit."
+				}
+
+				simulation "ENG-101 Simulation" classroom ENG-101 start 540 duration 120 step 5
+			}
+		''')
+
+		Assertions.assertNotNull(result)
+		val fsa = new InMemoryFileSystemAccess()
+		generator.doGenerate(result.eResource, fsa, new GeneratorContext())
+
+		val xmiEntry = fsa.textFiles.entrySet.findFirst[key.endsWith(".xmi")]
+		Assertions.assertNotNull(xmiEntry, "Expected generator to produce an .xmi file")
+
+		val xmiText = xmiEntry.value.toString
+		Assertions.assertTrue(xmiText.contains("http://www.hacettepe.edu.tr/cmp453/group26/classroom"))
+		Assertions.assertTrue(xmiText.contains("CampusTwin"))
+		Assertions.assertTrue(xmiText.contains("//@classrooms.0"))
+		Assertions.assertTrue(xmiText.contains("//@classrooms.0/@equipment.1"))
+		Assertions.assertTrue(xmiText.contains("//@classrooms.0/@equipment.2"))
+		Assertions.assertFalse(xmiText.contains(".cdsl#"), "Exported XMI must not contain cross-file .cdsl# references")
+
+		// Round-trip reload as standard EMF XMI
+		val reloadedResource = new XMIResourceImpl(URI.createURI("reloaded.xmi"))
+		reloadedResource.load(new ByteArrayInputStream(xmiText.getBytes(StandardCharsets.UTF_8)), null)
+		val reloaded = reloadedResource.contents.head as CampusTwin
+		Assertions.assertNotNull(reloaded)
+		Assertions.assertEquals("Engineering Building", reloaded.name)
+		Assertions.assertEquals(1, reloaded.classrooms.size)
+		val eng101 = reloaded.classrooms.head
+		Assertions.assertEquals("ENG-101", eng101.id)
+		Assertions.assertEquals(3, eng101.equipment.size)
+		Assertions.assertEquals(3, eng101.sensors.size)
+		Assertions.assertSame(eng101, reloaded.courses.head.slots.head.classroom)
+		Assertions.assertEquals("L1", (reloaded.rules.get(0).actions.head as PowerAction).equipment.id)
+		Assertions.assertEquals("AC1", (reloaded.rules.get(1).actions.head as SetHvacModeAction).equipment.id)
+		Assertions.assertSame(eng101, reloaded.simulations.head.classroom)
 	}
 
 	private def void assertHasIssueContaining(List<Issue> issues, String expectedFragment) {

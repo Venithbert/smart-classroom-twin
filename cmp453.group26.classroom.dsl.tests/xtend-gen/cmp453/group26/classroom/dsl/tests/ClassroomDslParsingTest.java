@@ -11,12 +11,21 @@ import cmp453.group26.classroom.PowerAction;
 import cmp453.group26.classroom.ScheduleSlot;
 import cmp453.group26.classroom.SetHvacModeAction;
 import cmp453.group26.classroom.Simulation;
+import cmp453.group26.classroom.dsl.generator.ClassroomDslGenerator;
 import com.google.common.collect.Iterables;
 import com.google.inject.Inject;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import org.eclipse.emf.common.util.EList;
+import org.eclipse.emf.common.util.URI;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.ecore.xmi.impl.XMIResourceImpl;
 import org.eclipse.xtend2.lib.StringConcatenation;
+import org.eclipse.xtext.generator.GeneratorContext;
+import org.eclipse.xtext.generator.InMemoryFileSystemAccess;
 import org.eclipse.xtext.testing.InjectWith;
 import org.eclipse.xtext.testing.extensions.InjectionExtension;
 import org.eclipse.xtext.testing.util.ParseHelper;
@@ -41,6 +50,9 @@ public class ClassroomDslParsingTest {
   @Inject
   @Extension
   private ValidationTestHelper _validationTestHelper;
+
+  @Inject
+  private ClassroomDslGenerator generator;
 
   @Test
   public void parseAndValidateEng101ValidModel() {
@@ -445,6 +457,134 @@ public class ClassroomDslParsingTest {
       this.assertHasIssueContaining(issues, "WF07_NonEmptyNotification");
       this.assertHasIssueContaining(issues, "WF08_RequiredClassroomName");
       this.assertHasIssueContaining(issues, "WF09_RequiredCourseName");
+    } catch (Throwable _e) {
+      throw Exceptions.sneakyThrow(_e);
+    }
+  }
+
+  @Test
+  public void generatesStandardXmiForEng101() {
+    try {
+      StringConcatenation _builder = new StringConcatenation();
+      _builder.append("campus \"Engineering Building\" {");
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("classroom ENG-101 \"Engineering Building Classroom\" capacity 120 floor 1 {");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("projector P1");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("light L1");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("hvac AC1 mode OFF");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("sensor OS1 type OCCUPANCY interval 5 min");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("sensor TS1 type TEMPERATURE interval 5 min");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("sensor IS1 type ILLUMINANCE interval 5 min");
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("}");
+      _builder.newLine();
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("course CENG301 \"Software Engineering\" enrolled 95 {");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("slot MONDAY from 540 to 660 in ENG-101");
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("}");
+      _builder.newLine();
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("rule \"R-01 Automatic Lighting Control\" for ENG-101 {");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("when OCCUPANCY == 0 for 10 min");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("then power TURN_OFF L1");
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("}");
+      _builder.newLine();
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("rule \"R-02 Temperature Control\" for ENG-101 {");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("when OCCUPANCY > 0 and TEMPERATURE > 26.0");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("then set AC1 mode COOLING");
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("}");
+      _builder.newLine();
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("rule \"R-03 Classroom Capacity Warning\" for ENG-101 {");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("when OCCUPANCY_PERCENT > 90.0");
+      _builder.newLine();
+      _builder.append("\t\t");
+      _builder.append("then notify \"Classroom occupancy is approaching its capacity limit.\"");
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("}");
+      _builder.newLine();
+      _builder.newLine();
+      _builder.append("\t");
+      _builder.append("simulation \"ENG-101 Simulation\" classroom ENG-101 start 540 duration 120 step 5");
+      _builder.newLine();
+      _builder.append("}");
+      _builder.newLine();
+      final CampusTwin result = this.parseHelper.parse(_builder);
+      Assertions.assertNotNull(result);
+      final InMemoryFileSystemAccess fsa = new InMemoryFileSystemAccess();
+      Resource _eResource = result.eResource();
+      GeneratorContext _generatorContext = new GeneratorContext();
+      this.generator.doGenerate(_eResource, fsa, _generatorContext);
+      final Function1<Map.Entry<String, CharSequence>, Boolean> _function = (Map.Entry<String, CharSequence> it) -> {
+        return Boolean.valueOf(it.getKey().endsWith(".xmi"));
+      };
+      final Map.Entry<String, CharSequence> xmiEntry = IterableExtensions.<Map.Entry<String, CharSequence>>findFirst(fsa.getTextFiles().entrySet(), _function);
+      Assertions.assertNotNull(xmiEntry, "Expected generator to produce an .xmi file");
+      final String xmiText = xmiEntry.getValue().toString();
+      Assertions.assertTrue(xmiText.contains("http://www.hacettepe.edu.tr/cmp453/group26/classroom"));
+      Assertions.assertTrue(xmiText.contains("CampusTwin"));
+      Assertions.assertTrue(xmiText.contains("//@classrooms.0"));
+      Assertions.assertTrue(xmiText.contains("//@classrooms.0/@equipment.1"));
+      Assertions.assertTrue(xmiText.contains("//@classrooms.0/@equipment.2"));
+      Assertions.assertFalse(xmiText.contains(".cdsl#"), "Exported XMI must not contain cross-file .cdsl# references");
+      URI _createURI = URI.createURI("reloaded.xmi");
+      final XMIResourceImpl reloadedResource = new XMIResourceImpl(_createURI);
+      byte[] _bytes = xmiText.getBytes(StandardCharsets.UTF_8);
+      ByteArrayInputStream _byteArrayInputStream = new ByteArrayInputStream(_bytes);
+      reloadedResource.load(_byteArrayInputStream, null);
+      EObject _head = IterableExtensions.<EObject>head(reloadedResource.getContents());
+      final CampusTwin reloaded = ((CampusTwin) _head);
+      Assertions.assertNotNull(reloaded);
+      Assertions.assertEquals("Engineering Building", reloaded.getName());
+      Assertions.assertEquals(1, reloaded.getClassrooms().size());
+      final Classroom eng101 = IterableExtensions.<Classroom>head(reloaded.getClassrooms());
+      Assertions.assertEquals("ENG-101", eng101.getId());
+      Assertions.assertEquals(3, eng101.getEquipment().size());
+      Assertions.assertEquals(3, eng101.getSensors().size());
+      Assertions.assertSame(eng101, IterableExtensions.<ScheduleSlot>head(IterableExtensions.<Course>head(reloaded.getCourses()).getSlots()).getClassroom());
+      Action _head_1 = IterableExtensions.<Action>head(reloaded.getRules().get(0).getActions());
+      Assertions.assertEquals("L1", ((PowerAction) _head_1).getEquipment().getId());
+      Action _head_2 = IterableExtensions.<Action>head(reloaded.getRules().get(1).getActions());
+      Assertions.assertEquals("AC1", ((SetHvacModeAction) _head_2).getEquipment().getId());
+      Assertions.assertSame(eng101, IterableExtensions.<Simulation>head(reloaded.getSimulations()).getClassroom());
     } catch (Throwable _e) {
       throw Exceptions.sneakyThrow(_e);
     }
