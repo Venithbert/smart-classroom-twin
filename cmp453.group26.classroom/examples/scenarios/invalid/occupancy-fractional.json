@@ -1,0 +1,18 @@
+{
+  "scenarioName": "ENG-101 Invalid Fractional Occupancy",
+  "classroomId": "ENG-101",
+  "initialState": {
+    "occupancy": 0,
+    "temperature": 22.0,
+    "illuminance": 300.0
+  },
+  "events": [
+    {
+      "time": "09:00",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 1.5,
+      "note": "Violates the integer occupancy requirement"
+    }
+  ]
+}

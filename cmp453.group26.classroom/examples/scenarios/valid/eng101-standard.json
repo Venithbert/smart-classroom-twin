@@ -1,0 +1,39 @@
+{
+  "scenarioName": "ENG-101 Standard Scenario",
+  "classroomId": "ENG-101",
+  "initialState": {
+    "occupancy": 0,
+    "temperature": 22.0,
+    "illuminance": 300.0
+  },
+  "events": [
+    {
+      "time": "09:00",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 95,
+      "note": "Class begins"
+    },
+    {
+      "time": "09:30",
+      "sensorId": "TS1",
+      "metric": "TEMPERATURE",
+      "value": 27.0,
+      "note": "Temperature rises"
+    },
+    {
+      "time": "10:00",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 110,
+      "note": "Occupancy exceeds 90%"
+    },
+    {
+      "time": "10:30",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 0,
+      "note": "All students leave"
+    }
+  ]
+}
