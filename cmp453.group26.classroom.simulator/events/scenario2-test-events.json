@@ -1,0 +1,19 @@
+{
+  "scenarioName": "ENG-101 Alternative Scenario (Temporal Reset, Re-trigger, and DC-11 Check)",
+  "classroomId": "ENG-101",
+  "initialState": {
+    "occupancy": 0,
+    "temperature": 23.0,
+    "illuminance": 350.0
+  },
+  "events": [
+    { "time": "09:00", "sensorId": "OS1", "metric": "OCCUPANCY", "value": 80, "note": "Class begins with 80 students" },
+    { "time": "09:20", "sensorId": "TS1", "metric": "TEMPERATURE", "value": 27.5, "note": "First temperature spike -> triggers R-02" },
+    { "time": "09:40", "sensorId": "TS1", "metric": "TEMPERATURE", "value": 24.0, "note": "Room cools down -> re-arms R-02" },
+    { "time": "09:55", "sensorId": "TS1", "metric": "TEMPERATURE", "value": 28.0, "note": "Second temperature spike -> re-triggers R-02" },
+    { "time": "10:10", "sensorId": "OS1", "metric": "OCCUPANCY", "value": 135, "note": "Invalid sensor spike (>120 capacity) -> DC-11 violation" },
+    { "time": "10:25", "sensorId": "OS1", "metric": "OCCUPANCY", "value": 0, "note": "Room becomes empty -> R-01 timer starts" },
+    { "time": "10:30", "sensorId": "OS1", "metric": "OCCUPANCY", "value": 2, "note": "2 students re-enter after 5 min -> R-01 timer resets!" },
+    { "time": "10:35", "sensorId": "OS1", "metric": "OCCUPANCY", "value": 0, "note": "Room becomes empty again -> R-01 timer restarts" }
+  ]
+}
