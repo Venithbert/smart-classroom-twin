@@ -1,0 +1,18 @@
+{
+  "scenarioName": "ENG-101 Invalid Initial Negative Occupancy",
+  "classroomId": "ENG-101",
+  "initialState": {
+    "occupancy": -1,
+    "temperature": 22.0,
+    "illuminance": 300.0
+  },
+  "events": [
+    {
+      "time": "09:05",
+      "sensorId": "TS1",
+      "metric": "TEMPERATURE",
+      "value": 22.0,
+      "note": "Valid event leaves the initial occupancy as the only DC-11 defect"
+    }
+  ]
+}

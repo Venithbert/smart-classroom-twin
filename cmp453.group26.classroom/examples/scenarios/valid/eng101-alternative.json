@@ -1,0 +1,53 @@
+{
+  "scenarioName": "ENG-101 Alternative Demo",
+  "classroomId": "ENG-101",
+  "initialState": {
+    "occupancy": 0,
+    "temperature": 22.0,
+    "illuminance": 300.0
+  },
+  "events": [
+    {
+      "time": "09:00",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 60,
+      "note": "Smaller class begins"
+    },
+    {
+      "time": "09:15",
+      "sensorId": "TS1",
+      "metric": "TEMPERATURE",
+      "value": 29.0,
+      "note": "Warm classroom"
+    },
+    {
+      "time": "09:20",
+      "sensorId": "IS1",
+      "metric": "ILLUMINANCE",
+      "value": 180.0,
+      "note": "Illuminance changes without a lighting-on rule"
+    },
+    {
+      "time": "09:45",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 109,
+      "note": "Occupancy crosses the capacity warning threshold"
+    },
+    {
+      "time": "10:00",
+      "sensorId": "TS1",
+      "metric": "TEMPERATURE",
+      "value": 24.0,
+      "note": "Temperature falls below the cooling threshold"
+    },
+    {
+      "time": "10:15",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 0,
+      "note": "Classroom becomes empty"
+    }
+  ]
+}

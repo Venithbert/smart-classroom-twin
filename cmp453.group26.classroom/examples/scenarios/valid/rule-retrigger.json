@@ -1,0 +1,39 @@
+{
+  "scenarioName": "ENG-101 Single Trigger and Rearming",
+  "classroomId": "ENG-101",
+  "initialState": {
+    "occupancy": 0,
+    "temperature": 27.0,
+    "illuminance": 300.0
+  },
+  "events": [
+    {
+      "time": "09:00",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 110,
+      "note": "Both cooling and warning conditions become true"
+    },
+    {
+      "time": "09:15",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 0,
+      "note": "Cooling and warning conditions become false"
+    },
+    {
+      "time": "09:35",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 110,
+      "note": "Cooling and warning conditions become true again"
+    },
+    {
+      "time": "09:50",
+      "sensorId": "OS1",
+      "metric": "OCCUPANCY",
+      "value": 0,
+      "note": "A second empty period begins"
+    }
+  ]
+}
